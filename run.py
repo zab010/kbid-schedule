@@ -14,6 +14,7 @@ from kbid.dates import extract_dates
 from kbid.geo import geocode, search_place
 from kbid.guess import guess, sido_of
 from kbid.scrape import Kbid, clean_origin
+from kbid.yega import extract_yega
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / "data" / "cache.json"
@@ -61,8 +62,8 @@ def _specific(found):
     return any(re.search(r"\d", a) for a, _ in found)
 
 
-def site_addresses(kb, det, texts):
-    """현장 주소를 찾는다. 읽은 본문·첨부 글자는 texts 에 모아 둔다 (일정 찾기에 다시 씀)."""
+def site_addresses(kb, det, texts, read):
+    """현장 주소를 찾는다. 읽은 본문·첨부 글자는 texts 에, 읽은 첨부 이름은 read 에 모아 둔다 (일정·예가 찾기에 다시 씀)."""
     best, src = [], ""
     # 1) 상세 페이지에 실린 발주처 공고문 본문
     if det["body_html"]:
@@ -77,6 +78,7 @@ def site_addresses(kb, det, texts):
             break
         try:
             texts.append(file_text(f["name"], kb.download(f["url"])))
+            read.append(f["name"])
             found = find_site_addresses(texts[-1])
         except Exception as e:
             print(f"  ! 첨부 받기 실패 {f['name']}: {e}")
@@ -86,6 +88,29 @@ def site_addresses(kb, det, texts):
             if _specific(best):
                 break
     return best, src
+
+
+def _need_more(y):
+    """예가방법을 못 찾았거나, 복수예가인데 변동폭을 못 찾았으면 첨부를 더 본다."""
+    return not y["method"] or (y["method"].startswith("복수") and not y["range"])
+
+
+def yega_of(kb, det, texts, read=()):
+    """예가방법·예가 변동폭 (kbid/yega.py). KBID 상세 화면·읽은 글에 없으면 아직 안 읽은 공고문 첨부를 2개까지 더 읽어 본다.
+    kb 가 None 이면 첨부는 받지 않는다."""
+    y = extract_yega(det["fields"], det["info"], *texts)
+    if kb is None or not _need_more(y):
+        return y
+    for f in [f for f in sorted(det["files"], key=attachment_order) if attachment_order(f) < 2 and f["name"] not in read][:2]:
+        try:
+            texts.append(file_text(f["name"], kb.download(f["url"])))
+        except Exception as e:
+            print(f"  ! 첨부 받기 실패 {f['name']}: {e}")
+            continue
+        y = extract_yega(det["fields"], det["info"], *texts)
+        if not _need_more(y):
+            break
+    return y
 
 
 def add_coords(notices):
@@ -122,8 +147,9 @@ def orderer(fd):
     return fd.get("발주기관") or fd.get("발주처", "")
 
 
-def refresh(info, det):
-    """저장해 둔 공고에 새로 받은 KBID 상세 화면 내용을 덮어쓴다 (info 를 고쳐 캐시에도 남는다)."""
+def refresh(info, det, kb=None):
+    """저장해 둔 공고에 새로 받은 KBID 상세 화면 내용을 덮어쓴다 (info 를 고쳐 캐시에도 남는다).
+    kb 를 주면 예가를 처음 찾는 공고는 공고문 첨부도 읽어 본다."""
     fd = det["fields"]
     info["orderer"] = orderer(fd) or info.get("orderer", "")
     info["origin"] = det["origin"] or info.get("origin", {})
@@ -138,6 +164,12 @@ def refresh(info, det):
     body = file_text("body.html", det["body_html"].encode()) if det["body_html"] else ""
     new, old = extract_dates(fd, body), info.get("dates") or {}
     info["dates"] = {k: new.get(k) or old.get(k, "") for k in {**old, **new}}
+    # 예가방법·변동폭: 새로 찾은 값(정정 반영)이 있으면 그것, 없으면 전에 첨부에서 찾아 둔 것
+    first = "yega" not in info
+    y, old = yega_of(kb if first else None, det, [body] if body else []), info.get("yega") or {}
+    src = {k: y["src"].get(k) or (old.get("src") or {}).get(k) for k in ("method", "range")}
+    info["yega"] = {"method": y["method"] or old.get("method", ""), "range": y["range"] or old.get("range", ""),
+                    "src": {k: v for k, v in src.items() if v}}
 
 
 def guess_places(notices, geo):
@@ -197,14 +229,14 @@ def main():
                 # 저장해 둔 공고도 KBID 상세 화면은 매번 다시 받는다 — 아이콘(정정·결과 등)·기초금액·일정이 바뀌기 때문.
                 # 현장 주소·첨부는 저장해 둔 것을 그대로 쓴다
                 try:
-                    refresh(info, kb.detail(row["bid_no"], row["bid_seq"]))
+                    refresh(info, kb.detail(row["bid_no"], row["bid_seq"]), kb)
                 except requests.RequestException as e:
                     print(f"  {row.get('title', key)} → 상세 받기 실패, 저장해 둔 내용으로 싣는다: {e}")
             if not info and over_budget():
                 skipped += 1
                 info = {"no": "", "demand": "", "orderer": "", "deadline": "", "open": "", "price": "", "addresses": [],
                         "address_key": "", "address_file": "", "files": [], "dates": {}, "origin": {},
-                        "icons": [], "info": []}
+                        "icons": [], "info": [], "yega": {}}
             elif not info:
                 try:
                     det = kb.detail(row["bid_no"], row["bid_seq"])
@@ -212,8 +244,8 @@ def main():
                     print(f"  {row.get('title', key)} → 상세 받기 실패, 다음에 다시: {e}")
                     continue
                 fd = det["fields"]
-                texts = []
-                found, src = site_addresses(kb, det, texts)
+                texts, read = [], []
+                found, src = site_addresses(kb, det, texts, read)
                 no = re.search(r"[A-Z0-9]{6,}-\d{3}|\d{8,}-\d{2,}", fd.get("발주처 공고번호", ""))
                 info = {
                     "no": no.group(0) if no else fd.get("발주처 공고번호", ""),
@@ -227,6 +259,7 @@ def main():
                     "address_file": src,
                     "files": [f for f in det["files"] if attachment_order(f) < 9],
                     "dates": extract_dates(fd, *texts),
+                    "yega": yega_of(kb, det, texts, read),
                     "origin": det["origin"],
                     "icons": det["icons"], "info": det["info"],
                 }
