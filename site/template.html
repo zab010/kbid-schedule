@@ -10,19 +10,19 @@
 :root{
   --bg:#f4f6f9; --card:#ffffff; --ink:#1b2330; --sub:#5b6676; --line:#e2e6ec;
   --accent:#2f6fdb; --accent-ink:#ffffff; --soft:#eaf1fd; --warn:#9a5b00; --warn-bg:#fff5e0;
-  --today:#e8f6ee; --today-ink:#17753f;
+  --today:#e8f6ee; --today-ink:#17753f; --sj:#6b3fb8; --sj-bg:#f3eefc;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --bg:#12161c; --card:#1b212a; --ink:#e6eaf0; --sub:#9aa5b4; --line:#2c3440;
     --accent:#6c9cf0; --accent-ink:#0f1520; --soft:#1f2b3f; --warn:#f0b75a; --warn-bg:#2e2616;
-    --today:#16301f; --today-ink:#7fd6a0;
+    --today:#16301f; --today-ink:#7fd6a0; --sj:#b99cf2; --sj-bg:#251e36;
   }
 }
 :root[data-theme="dark"]{
   --bg:#12161c; --card:#1b212a; --ink:#e6eaf0; --sub:#9aa5b4; --line:#2c3440;
   --accent:#6c9cf0; --accent-ink:#0f1520; --soft:#1f2b3f; --warn:#f0b75a; --warn-bg:#2e2616;
-  --today:#16301f; --today-ink:#7fd6a0;
+  --today:#16301f; --today-ink:#7fd6a0; --sj:#b99cf2; --sj-bg:#251e36;
 }
 *{box-sizing:border-box}
 html,body{margin:0}
@@ -55,8 +55,8 @@ h1{font-size:22px;margin:0 0 4px}
 .day h2 .n{color:var(--sub);font-weight:400;font-size:13px}
 .tag{font-size:12px;border-radius:6px;padding:1px 7px;background:var(--today);color:var(--today-ink);font-weight:600}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:8px}
-.card .t{font-weight:600;display:flex;gap:8px;align-items:flex-start}
-.card .t .tt{flex:1;min-width:0}
+.card .t{font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.card .t .tt{flex:1 1 260px;min-width:0}
 .card .rg{color:var(--accent);margin-right:6px}
 .ib{display:inline-block;min-width:18px;height:18px;line-height:18px;padding:0 3px;border-radius:3px;color:#fff;font-size:11px;font-weight:600;text-align:center;margin-right:3px;vertical-align:2px;cursor:help}
 .ibs{margin-right:4px;white-space:nowrap}
@@ -67,11 +67,13 @@ h1{font-size:22px;margin:0 0 4px}
 .kb dd{margin:0;overflow-wrap:anywhere}
 .card.done{border-color:var(--today-ink);background:var(--soft)}
 .card.hold{border-color:var(--warn);background:var(--warn-bg)}
-.marks{flex:none;display:flex;gap:6px}
+.card.sj{border-color:var(--sj);background:var(--sj-bg)}
+.marks{flex:none;display:flex;gap:6px;margin-left:auto}
 .mk{height:30px;border:1.5px solid var(--ink);border-radius:7px;background:var(--card);color:var(--ink);font-size:13px;font-weight:600;line-height:1;cursor:pointer;padding:0 8px}
 .mk:hover{background:var(--soft)}
 .mk.ck[aria-pressed=true]{background:var(--today-ink);border-color:var(--today-ink);color:#fff}
 .mk.hd[aria-pressed=true]{background:var(--warn);border-color:var(--warn);color:var(--card)}
+.mk.sj[aria-pressed=true]{background:var(--sj);border-color:var(--sj);color:var(--card)}
 .mk.ex[aria-pressed=true]{background:#d33;border-color:#d33;color:#fff}
 .card.ex{border:2px solid #d33;background:var(--bg)}
 .card.ex .tt,.card.ex .m{color:var(--sub);text-decoration:line-through}
@@ -254,9 +256,10 @@ footer p{margin:0 0 6px}
   </div>
   <div class="chips" id="tabs" aria-label="맞춤스케줄러 탭"></div>
   <div class="chips" id="regions" aria-label="지역"></div>
-  <div class="chips" id="markf" aria-label="체크·보류·미확인·제외 분류">
+  <div class="chips" id="markf" aria-label="체크(대전권역)·체크(세종)·보류·미확인·제외 분류">
     <button class="chip" data-m="" type="button" aria-pressed="true">전체 0</button>
-    <button class="chip" data-m="ck" type="button" aria-pressed="false">체크 0</button>
+    <button class="chip" data-m="ck" type="button" aria-pressed="false">체크(대전권역) 0</button>
+    <button class="chip" data-m="sj" type="button" aria-pressed="false">체크(세종) 0</button>
     <button class="chip" data-m="hold" type="button" aria-pressed="false">보류 0</button>
     <button class="chip" data-m="un" type="button" aria-pressed="false">미확인 0</button>
     <button class="chip" data-m="ex" type="button" aria-pressed="false">제외 0</button>
@@ -350,10 +353,11 @@ function region(n){
   return "지역 미확인";  // 원문 주소도 없고 공고 지역도 '전국'인 경우
 }
 
-let DATA, TAB = "전체", REGION = "전체", MFILTER = "";  // MFILTER: "" 전체 | "ck" 체크 | "hold" 보류 | "un" 미확인(체크·보류·제외 아님) | "ex" 제외
-/* 공고 체크·보류·제외 표시 — 이 브라우저에만 저장 */
-const MARK_KEYS = {ck: "kbid-checked", hold: "kbid-hold", ex: "kbid-excluded"}, MARK_NAME = {"": "전체", ck: "체크", hold: "보류", un: "미확인", ex: "제외"};
-const MARK_CLS = {ck: "done", hold: "hold", ex: "ex"};
+let DATA, TAB = "전체", REGION = "전체", MFILTER = "";  // MFILTER: "" 전체 | "ck" 체크(대전권역) | "sj" 체크(세종) | "hold" 보류 | "un" 미확인(아무 표시 없음) | "ex" 제외
+/* 공고 체크(대전권역)·체크(세종)·보류·제외 표시 — 이 브라우저에만 저장. 체크(대전권역)은 예전 '체크'와 같은 저장 키 */
+const MARK_KEYS = {ck: "kbid-checked", sj: "kbid-checked-sejong", hold: "kbid-hold", ex: "kbid-excluded"};
+const MARK_NAME = {"": "전체", ck: "체크(대전권역)", sj: "체크(세종)", hold: "보류", un: "미확인", ex: "제외"};
+const MARK_CLS = {ck: "done", sj: "sj", hold: "hold", ex: "ex"};
 const MARKS = {};
 for(const m in MARK_KEYS){ try{ MARKS[m] = new Set(JSON.parse(localStorage.getItem(MARK_KEYS[m]) || "[]")); }catch(e){ MARKS[m] = new Set(); } }
 // KBID 공고명 아이콘 색 (KBID 화면과 같은 색, kind 번호별)
@@ -366,7 +370,7 @@ const ckey = n => n.key || `${n.no}|${n.title}`;
 function inMark(n, m){
   if(!m) return true;
   const k = ckey(n);
-  return m === "un" ? !MARKS.ck.has(k) && !MARKS.hold.has(k) && !MARKS.ex.has(k) : MARKS[m].has(k);
+  return m === "un" ? !Object.values(MARKS).some(set => set.has(k)) : MARKS[m].has(k);
 }
 /* 수기 업체사정률 — 공고 키 → 입력값(%). 이 브라우저에만 저장 */
 let RATES = {};
@@ -706,9 +710,9 @@ function card(n){
   const og = originOf(n);
   const links = (og ? `<a class="orig" href="${esc(og.url)}" target="_blank" rel="noopener noreferrer" title="${og.kind === "site" ? "이 공고가 올라온 발주처 입찰 사이트 (공고 화면 주소가 따로 없음)" : "발주처 사이트의 공고 원문 화면"}">${og.kind === "site" ? "발주처 사이트" : "공고 원문 보기"} ↗</a>` : "")
               + (n.files||[]).map(f => `<a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">원문 ${esc(f.name)}</a>`).join("");
-  const k = ckey(n), done = MARKS.ck.has(k), hold = MARKS.hold.has(k), ex = MARKS.ex.has(k);
-  return `<article class="card${done ? " done" : ""}${hold ? " hold" : ""}${ex ? " ex" : ""}"><div class="t"><span class="tt">${n.region ? `<span class="rg">[${esc(n.region)}]</span>` : ""}${icons(n)}${esc(n.title)}</span>
-    <span class="marks"><button type="button" class="mk hd" data-m="hold" data-k="${esc(k)}" aria-pressed="${hold}" title="보류 표시">보류</button><button type="button" class="mk ck" data-m="ck" data-k="${esc(k)}" aria-pressed="${done}" title="체크 표시">체크</button><button type="button" class="mk ex" data-m="ex" data-k="${esc(k)}" aria-pressed="${ex}" title="제외 표시">제외</button></span></div>
+  const k = ckey(n), done = MARKS.ck.has(k), sj = MARKS.sj.has(k), hold = MARKS.hold.has(k), ex = MARKS.ex.has(k);
+  return `<article class="card${done ? " done" : ""}${sj ? " sj" : ""}${hold ? " hold" : ""}${ex ? " ex" : ""}"><div class="t"><span class="tt">${n.region ? `<span class="rg">[${esc(n.region)}]</span>` : ""}${icons(n)}${esc(n.title)}</span>
+    <span class="marks"><button type="button" class="mk hd" data-m="hold" data-k="${esc(k)}" aria-pressed="${hold}" title="보류 표시">보류</button><button type="button" class="mk ck" data-m="ck" data-k="${esc(k)}" aria-pressed="${done}" title="체크(대전권역) 표시">체크(대전권역)</button><button type="button" class="mk sj" data-m="sj" data-k="${esc(k)}" aria-pressed="${sj}" title="체크(세종) 표시">체크(세종)</button><button type="button" class="mk ex" data-m="ex" data-k="${esc(k)}" aria-pressed="${ex}" title="제외 표시">제외</button></span></div>
     <div class="m"><span>${meta}</span></div>${dates}${yegaBox(n)}<div class="rate"><label>업체사정률 <input class="rt" data-k="${esc(k)}" type="text" inputmode="decimal" value="${esc(RATES[k] || "")}" autocomplete="off"></label><span class="u">%</span><label>투찰금액 <input class="rt amt" data-f="bid" data-k="${esc(k)}" type="text" inputmode="numeric" value="${esc(won(BIDS[k]))}" autocomplete="off"></label><span class="u">원</span><span class="st"></span></div>${addr}${kbi}${tripLine(n)}${nvLinks(n)}${links?`<div class="links">${links}</div>`:""}</article>`;
 }
 
@@ -719,7 +723,7 @@ document.addEventListener("click", e => {
   saveMark(m);
   const card = b.closest(".card");
   b.setAttribute("aria-pressed", on); card.classList.toggle(MARK_CLS[m], on);
-  // 체크·보류·제외·미확인은 넷 중 하나 — 하나를 켜면 나머지는 끈다
+  // 체크(대전권역)·체크(세종)·보류·제외·미확인은 다섯 중 하나 — 하나를 켜면 나머지는 끈다
   if(on) for(const o in MARK_KEYS){
     if(o === m || !MARKS[o].delete(k)) continue;
     saveMark(o);
